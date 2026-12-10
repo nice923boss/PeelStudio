@@ -63,6 +63,8 @@ def start_comfy() -> dict:
         return {"online": True, "message": "ComfyUI 已經在線上"}
     if _starter and _starter.poll() is None:
         return {"online": False, "message": "ComfyUI 啟動中，通常需要 1 到 5 分鐘"}
+    if not config.COMFY_START_SCRIPT:
+        raise ValueError("尚未設定 ComfyUI 啟動腳本：請自行啟動 ComfyUI，或在 config.json 的 comfy_start_script 填入啟動腳本")
     script = Path(config.COMFY_START_SCRIPT)
     if not script.is_file():
         raise ValueError(f"找不到 ComfyUI 啟動腳本：{script}（可在 config.json 的 comfy_start_script 修改）")
