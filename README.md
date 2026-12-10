@@ -26,7 +26,7 @@
 
 - Windows 10／11（啟動腳本、行程管理用到 Windows 專用功能）
 - Python 3.12
-- NVIDIA 顯示卡與 CUDA 版 PyTorch（本機運算固定用 CUDA）；建議 12 GB 以上 VRAM
+- NVIDIA 顯示卡與 CUDA 版 PyTorch（本機運算固定用 CUDA）；6 GB VRAM 可跑（實測 RTX 4050 Laptop 6 GB 加 32 GB 記憶體），12 GB 以上較快
 - [ComfyUI](https://github.com/comfyanonymous/ComfyUI)（較新版本，含 Z-Image、Flux 2 系列節點）
 - 選用：ffmpeg（匯出 MP4）、cloudflared（課堂分享）、OpenAI 相容的 LLM 服務（翻譯、文字描述選取、漫畫分鏡、AI 助理）
 
@@ -40,21 +40,12 @@
 3. 下載本機模型：
    - 選取模型 `sam_vit_b_01ec64.pth`（約 375 MB，[segment-anything](https://github.com/facebookresearch/segment-anything#model-checkpoints)）放到 `models/`
    - 補背景模型 LaMa TorchScript 權重 `big-lama.pt`（約 200 MB）放到 `%USERPROFILE%\.cache\torch\hub\checkpoints\`
-4. ComfyUI 安裝自訂節點 [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes)、[comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux)，並放入下列模型（檔名要相同，或改 `peel/graphs.py` 開頭的常數）：
-
-   | 資料夾 | 檔案 | 用途 |
-   |---|---|---|
-   | `diffusion_models` | `zImageTurboQuantized_fp8E4m3fn.safetensors` | Z-Image Turbo 生圖 |
-   | `text_encoders` | `qwen_3_4b.safetensors` | Z-Image 文字編碼 |
-   | `vae` | `ae.safetensors` | Z-Image VAE |
-   | `model_patches` | `Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors` | 白模轉寫實、構圖控制 |
-   | `diffusion_models` | `flux3-image-klein-int8-convrot.safetensors` | Klein 指令修改、場景重繪、補背景 |
-   | `text_encoders` | `qwen3vl_4b_int8_convrot.safetensors` | Klein 文字編碼 |
-   | `vae` | `flux2-vae.safetensors` | Klein VAE |
-   | `upscale_models` | `4x-UltraSharp.pth` | 提升畫質 |
-   | （controlnet_aux 自動下載） | `depth_anything_v2_vitl.pth` | 深度分析（打光、視差） |
-
-   Klein 模型為非商用授權，商用前請確認授權。
+4. ComfyUI 安裝自訂節點 [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes)、[comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux)，並放入 8 個模型（約 29 GB）。
+   模型下載網址、放置資料夾、授權、PeelStudio 會送出的 9 個工作流（`comfyui/workflows/`）都在 **[docs/ComfyUI.md](docs/ComfyUI.md)**。裝好後檢查：
+   ```
+   python tools/comfy_workflows.py check http://127.0.0.1:8188
+   ```
+   Klein 模型與 4x-UltraSharp 為非商用授權，商用前請確認授權。
 5. 第一次執行 `start.bat`：
    - 自動用這台電腦的 Python 3.12 建立啟動器 `pythonw_peelstudio.exe`（`relink_launcher.bat`）
    - 自動從 `config.example.json` 建立 `config.json`

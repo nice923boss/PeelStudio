@@ -7,9 +7,9 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import graphs
+from . import gpu, graphs, select
 from .comfy import Comfy
-from .imgutil import bbox_of, blend, changed_ratio, dilate, feather, hex_to_rgb, pad_box, rgb_to_hex
+from .imgutil import bbox_of, blend, changed_ratio, digest, dilate, feather, hex_to_rgb, pad_box, rgb_to_hex
 
 log = logging.getLogger("peel.edit")
 
@@ -95,23 +95,44 @@ def change_mask(src: np.ndarray, out: np.ndarray, thr: float = 7.0) -> np.ndarra
     return dilate(keep.astype(np.float32), max(3, int(0.006 * max(hard.shape))))
 
 
+def _touching(m: np.ndarray, seed: np.ndarray) -> np.ndarray:
+    """Only the patches of `m` that touch `seed`: a change far from the selection is drift, not part of the edit."""
+    n, labels = cv2.connectedComponents((m > 0.5).astype(np.uint8), connectivity=8)
+    keep = np.unique(labels[(seed > 0.5) & (labels > 0)])
+    return m * np.isin(labels, keep)
+
+
+def _new_thing(out: np.ndarray, sel: np.ndarray) -> np.ndarray | None:
+    """The object the edit put where `sel` is, found in the edited picture: a SAM click in the middle of the
+    selection, taking the largest candidate that covers most of the selection. None without SAM."""
+    if not select.sam_available():
+        return None
+    core = (sel > 0.5).astype(np.uint8)
+    y, x = np.unravel_index(int(np.argmax(cv2.distanceTransform(core, cv2.DIST_L2, 5))), core.shape)
+    masks, pick = gpu.run(select.sam_levels, out, "edit-" + digest(out), [(float(x), float(y), 1)])
+    fits = [m for m in masks if (m > 0.5).mean() < 0.6 and ((m > 0.5) & (core > 0)).sum() >= 0.5 * core.sum()]
+    return max(fits, key=lambda m: float((m > 0.5).sum())) if fits else masks[pick]
+
+
 def klein_instruct(comfy: Comfy, rgb: np.ndarray, prompt: str, mask: np.ndarray | None = None, protect: str = "auto",
                    seed: int | None = None, progress=None, refs: list[Image.Image] | None = None,
                    reach: int | None = None) -> dict:
     """Instruction edit. Returns {"rgb", "mask" (what was replaced), "changed" (share of pixels), "region"}.
 
-    protect: "mask" = only inside `mask`; "within" = only what really changed inside `mask`; "auto" = `mask`
-    plus whatever else really changed (reflections, shadows; with `reach` only within that many pixels of the
-    mask); "none" = take the whole result.
+    protect: "mask" = only inside `mask` (a new thing bigger than the selection is cut at its edge); "within" = only
+    what really changed inside `mask`; "auto" = `mask` plus every real change that touches it (the new thing where it
+    outgrows the selection, its shadow and reflections; with `reach` only within that many pixels of the mask);
+    "none" = take the whole result.
     Pixels outside the returned mask are bit-identical to the input.
     Small selections are cropped with context and edited at a higher effective resolution, then stitched back.
     """
     h, w = rgb.shape[:2]
     region = (0, 0, w, h)
-    if mask is not None and protect in ("mask", "within"):
+    if mask is not None and protect in ("mask", "within", "auto"):
         box = bbox_of(mask)
         if box and (box[2] - box[0]) * (box[3] - box[1]) < 0.45 * w * h:
-            pad = int(0.45 * max(box[2] - box[0], box[3] - box[1])) + 48
+            grow = 0.9 if protect == "auto" else 0.45  # auto keeps what outgrows the selection: leave it room
+            pad = int(grow * max(box[2] - box[0], box[3] - box[1])) + 48
             region = pad_box(box, pad, w, h)
     x0, y0, x1, y1 = region
     crop = np.ascontiguousarray(rgb[y0:y1, x0:x1])
@@ -140,6 +161,15 @@ def klein_instruct(comfy: Comfy, rgb: np.ndarray, prompt: str, mask: np.ndarray 
             elif grown is not None:
                 if reach is not None:  # side effects (shadows, reflections) count only this close to the selection
                     m = m * (dilate(grown, reach) > 0.5)
+                m = _touching(m, grown)
+                rim = np.ones_like(m, bool)
+                rim[3:-3, 3:-3] = False
+                if protect == "auto" and (m[rim] > 0.5).mean() > 0.4:
+                    # the model redrew the surroundings too (the change runs out to the crop border): taking every
+                    # change would paste a visible rectangle. Keep the new thing and only a narrow band around it.
+                    thing = _new_thing(out, grown)
+                    if thing is not None:
+                        m = np.maximum(thing, m * (dilate(np.maximum(thing, grown), max(6, int(0.02 * max(ch, cw)))) > 0.5))
                 m = np.maximum(m, grown)
         out = seam_free(crop, out, m)
         m = feather(m, max(3, int(0.006 * max(ch, cw))))

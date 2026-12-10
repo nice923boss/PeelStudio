@@ -9,6 +9,8 @@ const world = $('#world');
 const layersEl = $('#layers');
 const frame = $('#frame');
 const nodes = new Map();   // layer id -> <img>
+const decoded = new Set(); // asset urls the browser has loaded and decoded
+let loading = 0;           // bumps with every preload, so only the latest one renders
 const tools = {};          // name -> { down(event, point) -> { move, up } | null, cursor }
 let drag = null;
 let space = false;
@@ -46,6 +48,18 @@ function renderLayers() {
     layersEl.replaceChildren();
     nodes.clear();
     return;
+  }
+  // a split or an edit swaps several layers at once: keep the old picture until every new image can show
+  // together, otherwise the canvas flashes half-loaded layers on a transparent ground
+  const missing = doc.layers.map((l) => `/api/p/${state.pid}/asset/${l.asset}`).filter((s) => !decoded.has(s));
+  if (missing.length) {
+    const token = ++loading;
+    Promise.all(missing.map((s) => {
+      const im = new Image();
+      im.src = s;
+      return im.decode().catch(() => {}).then(() => decoded.add(s));
+    })).then(() => { if (token === loading && state.doc === doc) renderLayers(); });
+    if (layersEl.children.length && sizeKey.startsWith(`${state.pid}:`)) return;
   }
   world.style.width = `${doc.width}px`;
   world.style.height = `${doc.height}px`;

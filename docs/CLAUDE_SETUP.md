@@ -48,7 +48,7 @@ print(peel.status(fresh=True))     # 輪詢到 comfy 為 True，通常 1 到 5 �
 
 **守則：只透過這個 API（或使用者自己的啟動腳本）啟動 ComfyUI。不要開啟 ComfyUI 桌面版的 `ComfyUI.exe`，更不要執行它的解除安裝程式。**
 
-沒有 ComfyUI 時仍可用的功能：選取、去背、文字偵測與改字（`font` 模式）、加文字、圖層操作、打光的非 AI 預設、貼紙、匯出。需要 ComfyUI 的：生成、指令修改、換材質、提升畫質、拆圖層的 `klein` 補背景、`scene` 模式改字、打光的 AI 氣氛。
+沒有 ComfyUI 時仍可用的功能：選取、去背、文字偵測與改字（`font` 模式）、加文字、圖層操作、打光的非 AI 預設、貼紙、匯出。需要 ComfyUI 的：生成、指令修改、換材質、提升畫質、拆圖層的 `klein` 補背景與補完被擋住的物件、去背補完主體、`scene` 模式改字、打光的 AI 氣氛。
 
 ## 4. 套件與模型（只檢查，缺了再問）
 
@@ -64,7 +64,7 @@ python -c "import fastapi, uvicorn, PIL, numpy, cv2, torch, rembg, segment_anyth
 | 補背景模型 | `%USERPROFILE%\.cache\torch\hub\checkpoints\big-lama.pt` 存在 | 需下載（約 200 MB），先問使用者 |
 | ffmpeg | `ffmpeg -version` | 只影響匯出 MP4 |
 | cloudflared | `cloudflared --version` | 只影響課堂分享 |
-| ComfyUI 模型 | 第 3 步完成後跑一次 `generate` | 缺模型時錯誤訊息會指出檔名，交給使用者決定 |
+| ComfyUI 節點與模型 | `python tools/comfy_workflows.py check <ComfyUI 位址>` | 列出缺少的節點與模型；下載網址、資料夾、授權見 `docs/ComfyUI.md`，下載前交給使用者決定 |
 
 ## 5. LLM 設定
 

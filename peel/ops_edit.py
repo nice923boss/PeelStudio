@@ -15,7 +15,8 @@ from .ops_text import _retext
 
 @op("edit", "指令修改", "用一句話修改畫面（加東西、換東西、改風格、改天氣…）。沒提到的地方保持原樣，可連續多輪修改。", group="編輯", target=True, params=[
     P("prompt", "str", "修改指令，中英文皆可，例如「把沙發換成深綠色絲絨」"),
-    P("protect", "str", "mask 只改選取範圍內、auto 選取範圍加上真的有變的地方（影子、反光）、none 整張採用 AI 結果", None, ["mask", "auto", "none"]),
+    P("protect", "str", "auto（預設）選取範圍加上和它相連、真的有變的地方（新東西比選取範圍大的部分、影子、反光）；"
+                        "mask 只改選取範圍內（新東西比選取範圍大時邊緣會被切掉）；none 整張採用 AI 結果", None, ["auto", "mask", "none"]),
     P("whole", "bool", "多圖層時是否以整張合成畫面為對象（結果放在最上層的新圖層）", False), LAYER])
 def _edit(pid, p, progress):
     doc = store.load(pid)
@@ -24,7 +25,7 @@ def _edit(pid, p, progress):
     if not prompt:
         raise OpError("請輸入修改指令")
     sel = _selection(doc)
-    protect = p.get("protect") or ("mask" if sel is not None else "auto")
+    protect = p.get("protect") or "auto"
     label = f"修改：{said[:16]}"
     if len(_visible(doc)) > 1 and (p.get("whole") or (sel is None and not p.get("layer"))):
         rgb = np.array(view(doc)[0])

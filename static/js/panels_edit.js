@@ -5,7 +5,7 @@ import { runOp, scope } from './core.js';
 import { pickLevel, selectWith, setCombine } from './seltools.js';
 import { register, live, rerender } from './panels.js';
 
-const MODES = [['fast', '快速（約 35 秒）'], ['peel', '逐件剝離（補出被擋住的部分，每件 1 分鐘以上）']];
+const MODES = [['fast', '快速（約 1 到 3 分鐘）'], ['peel', '逐件剝離（補出被擋住的部分，每件 1 分鐘以上）']];
 const QUALITIES = [['fast', '快速放大（約 20 到 40 秒）'], ['quality', '細緻：分塊重繪細節（約 5 分鐘）']];
 const QUALITY = [['fine', '精細（髮絲、毛邊）'], ['fast', '快速']];
 
@@ -100,8 +100,8 @@ register('選取', {
 
 /* ---------- 拆圖層 ---------- */
 
-const dec = { mode: 'fast', max: 5, fill: null, text: true, shadows: true, only: 'all', target: '' };
-const decFill = () => dec.fill || fillValue(1);          // quick fill unless the user picked the redraw
+const dec = { mode: 'fast', max: 5, fill: null, text: true, shadows: true, finish: true, only: 'all', target: '' };
+const decFill = () => dec.fill || fillValue(2);          // AI fill (clears shadows too) unless the user picked the quick one
 const redraws = () => decFill() === fillValue(2);
 const modes = () => allowed('decompose.mode', MODES);
 
@@ -109,7 +109,8 @@ async function decompose() {
   const one = dec.only === 'layer' && state.doc.layers.length > 1;
   const r = await runOp('decompose', {
     mode: dec.mode, max_objects: dec.max, fill_engine: decFill(), text_layer: dec.text,
-    shadows: dec.mode === 'peel' && redraws() ? dec.shadows : undefined, layer: one ? state.active : undefined,
+    shadows: dec.mode === 'peel' && redraws() ? dec.shadows : undefined, finish: dec.mode === 'fast' ? dec.finish : undefined,
+    layer: one ? state.active : undefined,
   });
   if (r && r.layers && r.layers.length) setActive(r.layers[r.layers.length - 1]);
 }
@@ -129,6 +130,7 @@ register('拆圖層', {
       field('背景怎麼補', select(fills().slice(1, 3), decFill(), (v) => { dec.fill = v; rerender(); })),
       check('把平面文字拆成可編輯的文字層', dec.text, (v) => { dec.text = v; }),
       dec.mode === 'peel' && redraws() && check('物件圖層帶著自己的影子', dec.shadows, (v) => { dec.shadows = v; }),
+      dec.mode === 'fast' && check('補完被擋住的物件（AI，每件約 1 分鐘）', dec.finish, (v) => { dec.finish = v; }),
       live('doc', () => (state.doc.layers.length > 1
         ? field('對象', segmented([['all', '整張畫面'], ['layer', '只拆目前圖層']], dec.only, (v) => { dec.only = v; }),
           '整張畫面：目前可見的圖層會換成拆好的圖層（可以復原）') : null)),
@@ -136,8 +138,7 @@ register('拆圖層', {
       opButton('開始拆圖層', decompose),
       dec.mode === 'peel'
         ? hint('逐件剝離會由前往後一件一件移除再補背景：6 件大約 8 分鐘，被擋住的地方比較完整。')
-        : hint(modes().length > 1 ? '快速模式不會補出物件被擋住的部分；要完整的物件請改用逐件剝離。'
-          : '課堂模式使用快速拆圖層（約 35 秒）：不會補出物件被擋住的部分。')),
+        : hint('快速模式一次找出所有物件，被擋住的物件由 AI 補完（沒有 ComfyUI 時保留原樣）；只有少數物件被擋住時最快。')),
     group('用說的拆一件',
       field('要拆出什麼', textInput(dec, 'target', '例如：桌上的檯燈、右邊的椅子')),
       row(button('拆成圖層', () => oneByName('cut'), 'op'), button('移除並補背景', () => oneByName('remove'), 'op danger')),
@@ -147,7 +148,7 @@ register('拆圖層', {
 
 /* ---------- 去背 ---------- */
 
-const cut = { quality: 'fine', target: '' };
+const cut = { quality: 'fine', target: '', complete: true };
 
 register('去背', {
   desc: '把圖層變成透明背景：有選取範圍就保留選取的東西，沒有就自動找主體。',
@@ -156,7 +157,8 @@ register('去背', {
       scopeLine(),
       field('邊緣品質', segmented(QUALITY, cut.quality, (v) => { cut.quality = v; })),
       field('只保留（選填）', textInput(cut, 'target', '例如：穿紅衣服的人'), '留空 = 用選取範圍，沒有選取就自動找主體'),
-      opButton('去背', () => runOp('cutout', { quality: cut.quality, ...aim(cut.target) })),
+      check('主體被擋住的部分由 AI 補完（約 1 分鐘）', cut.complete, (v) => { cut.complete = v; }),
+      opButton('去背', () => runOp('cutout', { quality: cut.quality, complete: cut.complete, ...aim(cut.target) })),
       hint('去背後背景是透明的：到「匯出」存成 PNG 就能直接貼到別的地方，或到「貼紙」加白邊。')),
   ],
 });
@@ -165,7 +167,7 @@ register('去背', {
 
 const ed = { target: '', prompt: '', protect: '', whole: false, material: '', hex: '#2F6F62', recolor: null };
 
-const PROTECT = [['', '自動判斷'], ['mask', '只改選取範圍內'], ['auto', '選取範圍加上跟著變的影子、反光'], ['none', '整張採用 AI 的結果']];
+const PROTECT = [['', '自動：選取範圍加上跟著變的部分（變大的物件、影子、反光）'], ['mask', '只改選取範圍內（新東西比較大時邊緣會被切掉）'], ['none', '整張採用 AI 的結果']];
 const IDEAS = ['改成黃昏的光線', '加上一隻橘貓', '把背景換成海邊', '改成下雪的冬天', '變成水彩畫風格'];
 
 function applyEdit() {
@@ -207,7 +209,7 @@ register('編輯', {
           ? check('以整張畫面為對象（結果放在最上面的新圖層）', ed.whole, (v) => { ed.whole = v; }) : null)),
         h('div', { style: { height: '8px' } }),
         opButton('套用修改', applyEdit),
-        hint('需要繪圖引擎，每次約 40 到 50 秒。')),
+        hint('需要繪圖引擎，每次約 1 分鐘。')),
       group('換材質',
         chips(state.meta.materials, (v) => { material.value = v; ed.material = v; }),
         h('div', { style: { height: '6px' } }),

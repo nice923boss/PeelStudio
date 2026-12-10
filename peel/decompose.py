@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from . import edit, fill, gpu, graphs, llm, matting, select, textops
-from .imgutil import bbox_of, digest, dilate, feather, pad_box, rgba
+from .imgutil import blend, bbox_of, digest, dilate, erode, feather, pad_box, rgba
 
 log = logging.getLogger("peel.decompose")
 
@@ -56,7 +56,7 @@ def _usable(mask: np.ndarray) -> bool:
     return 0.002 < share < 0.7
 
 
-REMOVE = ("Remove the {name} completely from the image. Fill the place where it was with the plain background "
+REMOVE = ("Remove the {name} completely from the image, together with the shadows they cast. Fill the place where it was with the plain background "
           "that continues behind it. Do not add any new object. Keep everything else exactly the same.")
 
 
@@ -137,9 +137,121 @@ def _shadow(before: np.ndarray, after: np.ndarray, mask: np.ndarray, reach: int)
     return a * feather(dilate(np.isin(labels, touching).astype(np.float32), 5), 4)
 
 
-def auto(rgb: np.ndarray, max_objects: int = 5, mode: str = "fast", fill_engine: str = "lama", text_layer: bool = True,
-         shadows: bool = True, comfy=None, progress=None) -> dict:
+COMPLETE = ("Remove the {front} in front of the {name}. Show the whole {name}, complete and uncovered, exactly as "
+            "it looks now: same pose, size, position, colours, texture and lighting. Keep everything else exactly the same.")
+
+
+def _crop_for_llm(rgb: np.ndarray, mask: np.ndarray) -> Image.Image:
+    h, w = mask.shape
+    box = bbox_of(mask, 0.5)
+    x0, y0, x1, y1 = pad_box(box, int(0.3 * max(box[2] - box[0], box[3] - box[1])) + 16, w, h)
+    return Image.fromarray(rgb[y0:y1, x0:x1])
+
+
+def _neighbours(rgb: np.ndarray, core: np.ndarray) -> list[tuple[str, np.ndarray]] | None:
+    """The other objects of the picture that touch `core`: [(name_en, mask)]; None when they could not be listed."""
+    try:
+        elements = llm.list_elements(Image.fromarray(rgb), 2, 6)
+    except llm.LLMError as err:
+        log.warning("list_elements for occlusion failed: %s", err)
+        return None
+    bx0, by0, bx1, by1 = bbox_of(core, 0.5)
+    out = []
+    for e in elements:
+        x0, y0, x1, y1 = e["box"]
+        if e["kind"] != "object" or x1 <= bx0 or x0 >= bx1 or y1 <= by0 or y0 >= by1:
+            continue
+        m = _object_mask(rgb, e["box"], digest(rgb))
+        own = (m > 0.5).sum()
+        if own and ((m > 0.5) & (core > 0.5)).sum() < 0.5 * own:  # not the object itself
+            out.append((e["name_en"], m))
+    return out
+
+
+def hidden_by(rgb: np.ndarray, mask: np.ndarray, name_en: str, front: list[tuple[str, np.ndarray]] | None = None) -> list[str]:
+    """What hides part of the object? front = [(name_en, mask)] of the things known to stand in front of it
+    (decompose): those that touch it are asked about one by one. Without it the other objects of the picture are listed
+    first (an open "is anything hiding it?" question is answered "none" too often).
+    -> English names, [] when the object is whole."""
+    core = (mask > 0.5).astype(np.float32)
+    if core.sum() < 64:
+        return []
+    crop = _crop_for_llm(rgb, mask)
+    if front is None:  # an open "is it hidden?" question is often answered "none": ask about each neighbour instead
+        front = _neighbours(rgb, core)
+    if front is not None:
+        rim = dilate(core, 4) > 0.5
+        out = []
+        for name, m in front:
+            if ((m > 0.5) & rim).sum() < max(40, 0.002 * core.sum()):
+                continue  # does not even touch it
+            try:
+                ans = llm.describe(crop, f"Does the {name} stand in front of the {name_en} and cover part of it? Answer with one word: yes or no.",
+                                   max_tokens=8)
+            except llm.LLMError:
+                ans = "yes"  # it touches it and stands in front: the completion check below rejects a wrong guess
+            if ans.strip().lower().startswith("yes"):
+                out.append(name)
+        return out
+    try:
+        ans = llm.describe(crop, f"Is any part of the {name_en} hidden behind something in front of it (not counting the "
+                                 f"picture border)? If yes, answer only with the English names of the things in front, "
+                                 f"comma separated. If nothing hides it, answer only: none", max_tokens=40)
+    except llm.LLMError as err:
+        log.warning("occlusion question failed: %s", err)
+        return []
+    ans = ans.strip().strip(".").lower()
+    if not ans or ans.startswith("none") or ans.startswith("no"):
+        return []
+    return [a.strip() for a in ans.split(",") if a.strip()][:3]
+
+
+def complete(comfy, rgb: np.ndarray, mask: np.ndarray, name_en: str, front: list[str],
+             cover: np.ndarray | None = None, progress=None) -> tuple[np.ndarray, np.ndarray] | None:
+    """An object partly hidden behind `front` -> (picture where it is whole, its mask), or None when the edit did not
+    give a believable whole object. The pixels that were visible stay the original ones; Klein only invents the part
+    that was hidden. `cover`: where the things in front are (decompose knows them); without it they are looked up."""
+    core = (mask > 0.5).astype(np.float32)
+    h, w = rgb.shape[:2]
+    box = bbox_of(mask, 0.5)
+    size = max(box[2] - box[0], box[3] - box[1])
+    near = dilate(core, int(0.4 * size) + 8) > 0.5
+    if cover is None:
+        cover = np.zeros((h, w), np.float32)
+        for name in front:
+            try:
+                found = llm.ground(Image.fromarray(rgb), name)
+            except llm.LLMError as err:
+                log.warning("grounding %s failed: %s", name, err)
+                continue
+            for f in found:
+                m = _object_mask(rgb, f["box"], digest(rgb))
+                if ((m > 0.5) & near).any():
+                    cover = np.maximum(cover, m)
+        if cover.max() < 0.5:  # not found: let the object grow anywhere close to it
+            cover = near.astype(np.float32)
+    room = ((dilate(cover, 4) > 0.5) & near) | (core > 0.5)
+    if room.sum() < 1.05 * core.sum():
+        return None
+    res = edit.klein_instruct(comfy, rgb, COMPLETE.format(front=" and the ".join(front), name=name_en),
+                              mask=dilate(room.astype(np.float32), 6), protect="within", progress=progress)
+    ed = res["rgb"]
+    union = bbox_of(room.astype(np.float32), 0.5)
+    whole = _object_mask(ed, _reground(ed, {"name_en": name_en, "box": union}), digest(ed))
+    whole = np.maximum(whole * (dilate(room.astype(np.float32), 3) > 0.5), core)  # it may only grow where it was hidden
+    gained = float(((whole > 0.5) & (core < 0.5)).sum())
+    kept = float(((whole > 0.5) & (core > 0.5)).sum())
+    if gained < 0.02 * core.sum() or kept < 0.85 * core.sum() or (whole > 0.5).sum() > 2.5 * core.sum():
+        log.info("completion of %s rejected: gained %.0f, kept %.0f of %.0f", name_en, gained, kept, core.sum())
+        return None
+    seen = feather(erode(core, 2), 2) * (cover < 0.5)  # what was visible: the original pixels
+    return blend(ed, rgb, seen), whole
+
+
+def auto(rgb: np.ndarray, max_objects: int = 5, mode: str = "fast", fill_engine: str = "klein", text_layer: bool = True,
+         shadows: bool = True, finish: bool = True, comfy=None, progress=None) -> dict:
     """Returns {"layers": [{name, kind, image (RGBA, canvas size), text?}] bottom to top, "notes": [str]}.
+    finish (fast mode, ComfyUI online): an object partly hidden behind another one is completed with Klein.
     shadows (peel mode with Klein only): each object layer carries the contact shadow it cast, so the shadow
     moves with the object and the background is left without it."""
     say = progress or (lambda frac, msg=None: None)
@@ -200,6 +312,15 @@ def auto(rgb: np.ndarray, max_objects: int = 5, mode: str = "fast", fill_engine:
             notes.append(f"略過「{e['name']}」：選取範圍不合理")
             continue
         col, alpha = matting.cutout(work, mask, "fine")
+        if mode == "fast" and finish and comfy_ok and objects:
+            front = hidden_by(work, mask, e["name_en"], [(o["name_en"], o["core"]) for o in objects])
+            if front:
+                say(0.28 + 0.6 * (i + 0.4) / n, f"補完 {e['name']} 被擋住的部分")
+                done = complete(comfy, work, mask, e["name_en"], front, cover=taken)
+                if done:
+                    col, alpha = matting.cutout(done[0], done[1], "fine")
+                else:
+                    notes.append(f"「{e['name']}」被擋住的部分沒補成功，保留看得到的部分")
         image = rgba(col, alpha)
         if mode == "peel":
             say(0.28 + 0.6 * (i + 0.5) / n, f"補上 {e['name']} 後面的畫面")
@@ -211,19 +332,28 @@ def auto(rgb: np.ndarray, max_objects: int = 5, mode: str = "fast", fill_engine:
             touched = np.maximum(touched, changed)
             work = filled
         else:
-            taken = np.maximum(taken, (mask > 0.5).astype(np.float32))
-        objects.append({"name": e["name"], "kind": "image", "image": image, "name_en": e["name_en"]})
+            # soft edges too (whiskers, hair): the fill must take them off the background, else they stay behind
+            taken = np.maximum(taken, np.maximum((mask > 0.5).astype(np.float32), dilate((alpha > 0.05).astype(np.float32), 2)))
+        objects.append({"name": e["name"], "kind": "image", "image": image, "name_en": e["name_en"],
+                        "core": (mask > 0.5).astype(np.float32)})
 
     if mode != "peel" and taken.max() > 0:
         say(0.9, "補背景")
-        work = _fill(comfy, work, taken, fill_engine, " and the ".join(o["name_en"] for o in objects), "前景物件", notes)[0]
+        filled = _fill(comfy, work, taken, fill_engine, " and the ".join(o["name_en"] for o in objects), "前景物件", notes)[0]
+        if fill_engine == "klein":  # one edit for all objects can skip a small one: those get LaMa
+            left = [o for o in objects if _still_there(work, filled, o["core"], o["name_en"])]
+            if left:
+                notes.append("Klein 漏掉的物件改用 LaMa 補：" + "、".join(o["name"] for o in left))
+                filled = gpu.run(fill.fill_lama, filled, np.maximum.reduce([dilate(o["core"], 6) for o in left]))
+        work = filled
     elif fill_engine == "klein" and len(objects) > 1:
         say(0.92, "統一補過的背景")  # several fills, each with its own tone: one pass over all of them evens it out
         work = edit.klein_instruct(comfy, work, CLEAN, mask=touched, protect="mask")["rgb"]
     say(0.97, "整理圖層")
     background = {"name": "背景（AI 補完）" if objects or texts else "背景", "kind": "image",
                   "image": Image.fromarray(work).convert("RGBA"), "full": True}
-    return {"layers": [background] + objects[::-1] + texts, "notes": notes}
+    layers = [{k: v for k, v in o.items() if k != "core"} for o in objects[::-1]]
+    return {"layers": [background] + layers + texts, "notes": notes}
 
 
 def cut_selection(rgb: np.ndarray, mask: np.ndarray, quality: str = "fine") -> Image.Image:

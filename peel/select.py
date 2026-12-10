@@ -21,6 +21,14 @@ _u2net = None
 _sam = {"predictor": None, "key": None}
 
 
+def unload() -> bool:
+    """Drop SAM from the card (it reloads on the next click, and embeds the image again). -> whether it was loaded."""
+    with _lock:
+        held = _sam["predictor"] is not None
+        _sam["predictor"], _sam["key"] = None, None
+    return held
+
+
 def sam_available() -> bool:
     return SAM_WEIGHT.is_file()
 

@@ -89,9 +89,10 @@ def _select(pid, p, progress):
 @op("decompose", "拆成圖層", "把一張圖自動拆成背景（挖空處由 AI 補完）、各個物件（透明底、留在原位）與文字層。", group="拆圖層", params=[
     P("max_objects", "int", "最多拆出幾個物件（1 到 8）", 5),
     P("mode", "str", "fast 快速（一次辨識、一次補背景）；peel 逐件剝離（由前往後一件一件移除，較慢、遮擋處較完整）", "fast", ["fast", "peel"]),
-    P("fill_engine", "str", "補背景的方式：lama 快、klein 較會補大面積（需要 ComfyUI）", "lama", ["lama", "klein"]),
+    P("fill_engine", "str", "補背景的方式：klein（預設）連影子一起清、補得較自然，每次約 1 分鐘，ComfyUI 沒開時自動改用 lama；lama 快但會留下影子", "klein", ["lama", "klein"]),
     P("text_layer", "bool", "是否把平面文字拆成獨立文字層", True),
-    P("shadows", "bool", "物件圖層是否帶著自己的影子（peel + klein 才有）", True), LAYER])
+    P("shadows", "bool", "物件圖層是否帶著自己的影子（peel + klein 才有）", True),
+    P("finish", "bool", "fast 模式：被前面物件擋住的物件，用 AI 補出被擋住的部分（需要 ComfyUI，每件約 1 分鐘）", True), LAYER])
 def _decompose(pid, p, progress):
     doc = store.load(pid)
     alpha = None
@@ -107,8 +108,9 @@ def _decompose(pid, p, progress):
             raise OpError("沒有可見的圖層")
         rgb = np.array(view(doc)[0])
     res = decompose.auto(rgb, max_objects=int(np.clip(int(p.get("max_objects", 5)), 1, 8)), mode=p.get("mode", "fast"),
-                         fill_engine=p.get("fill_engine", "lama"), text_layer=bool(p.get("text_layer", True)),
-                         shadows=bool(p.get("shadows", True)), comfy=_comfy(need=False), progress=progress)
+                         fill_engine=p.get("fill_engine", "klein"), text_layer=bool(p.get("text_layer", True)),
+                         shadows=bool(p.get("shadows", True)), finish=bool(p.get("finish", True)),
+                         comfy=_comfy(need=False), progress=progress)
     if len(res["layers"]) < 2:
         raise OpError("畫面中找不到可以拆開的物件")
     new = []
@@ -179,6 +181,7 @@ def _remove(pid, p, progress):
 
 @op("cutout", "去背", "把圖層變成透明背景：有選取就保留選取的東西，沒有就自動找主體。", group="去背", target=True, params=[
     P("quality", "str", "fine 精細（髮絲、毛邊）、fast 快速", "fine", ["fine", "fast"]),
+    P("complete", "bool", "主體有一部分被前面的東西擋住時，用 AI 補出被擋住的部分，去背後是完整的主體（需要 ComfyUI，約 1 分鐘）", True),
     P("use_selection", "bool", "是否使用目前的選取範圍", True, chat=False), LAYER])
 def _cutout(pid, p, progress):
     doc = store.load(pid)
@@ -189,7 +192,24 @@ def _cutout(pid, p, progress):
     m = (sel if sel is not None else matting.auto_subject(rgb)) * alpha
     if (m > 0.5).sum() < 16:
         raise OpError("找不到可以去背的主體：請先用選取工具點一下要保留的東西")
-    col, a = matting.cutout(rgb, m, p.get("quality", "fine"))
+    notes, src, done = [], rgb, None
+    if p.get("complete", True) and _full(alpha):
+        progress(0.3, "檢查主體有沒有被擋住")
+        name_en = _obj_name(rgb, m, p.get("target"))
+        front = decompose.hidden_by(rgb, m, name_en)
+        if front:
+            c = _comfy(need=False)
+            if c is None:
+                notes.append("主體有一部分被擋住；ComfyUI 未連線，沒有補出被擋住的部分")
+            else:
+                progress(0.4, "補出被擋住的部分")
+                done = decompose.complete(c, rgb, m, name_en, front, progress=lambda f, msg=None: progress(None if f is None else 0.4 + 0.5 * f, msg))
+                if done:
+                    src, m = done
+                else:
+                    notes.append("被擋住的部分沒補成功，保留看得到的部分")
+    col, a = matting.cutout(src, m, p.get("quality", "fine"))
     _swap(pid, "去背", _relayer(pid, layer, imgutil.rgba(col, a * alpha), full=False))
     store.set_selection(doc, None)
-    return {"message": "已去背，背景變成透明"}
+    msg = "已去背，背景變成透明" + ("，並補出被擋住的部分" if done else "")
+    return {"notes": notes, "message": msg + ("。" + "；".join(notes) if notes else "")}

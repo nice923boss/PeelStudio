@@ -13,7 +13,7 @@ import requests
 import websocket
 from PIL import Image
 
-from . import config, privacy
+from . import config, gpu, privacy
 
 log = logging.getLogger("peel.comfy")
 _private: set[str] = set()  # prompt ids of students' jobs whose traces are still inside ComfyUI
@@ -89,6 +89,7 @@ class Comfy:
         A job that is cancelled or fails on the way is stopped inside ComfyUI too; a student's job leaves no
         history entry and no temporary file behind."""
         sent: list[str] = []
+        gpu.release()
         try:
             out = self._run(graph, on_progress, timeout, sent)
             sent.clear()

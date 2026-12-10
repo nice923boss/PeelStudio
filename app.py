@@ -26,7 +26,7 @@ from peel.ops_edit import relight_preview
 from peel.ops_layer import LAYER_ACTIONS, add_image
 from peel.ops_make import FORMATS
 
-VERSION, BUILD = "0.1.0", "2026-12-10"
+VERSION, BUILD = "0.1.1", "2026-12-11"
 HOSTS = {f"127.0.0.1:{config.PORT}", f"localhost:{config.PORT}"}
 WRITES = ("POST", "PUT", "DELETE", "PATCH")
 LIGHT_LANE = {"layer", "undo", "redo", "text_add", "text_update"}  # quick edits that never touch the GPU

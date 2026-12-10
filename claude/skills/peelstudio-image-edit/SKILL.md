@@ -63,7 +63,7 @@ def look(tag):                                            # 每一步之後呼�
 
 | 使用者要的 | 操作 | 重點參數 |
 |---|---|---|
-| 把圖拆成可各自移動的圖層 | `decompose` | `mode="fast"`（約 35 秒）；被擋住的部分也要補完用 `mode="peel"`（數分鐘） |
+| 把圖拆成可各自移動的圖層 | `decompose` | `mode="fast"`（約 1 到 3 分鐘；沒有 ComfyUI 時用 LaMa 約 35 秒）；被擋住的部分也要補完用 `mode="peel"`（數分鐘） |
 | 只把某個東西拆出來 | `extract` | `target="花瓶"`、`mode="cut"`（原處補背景）或 `"copy"` |
 | 移除某個東西 | `remove` | `target="路人"`；大面積用 `fill_engine="klein"` |
 | 去背（透明背景） | `cutout` | `quality="fine"`（髮絲）或 `"fast"` |

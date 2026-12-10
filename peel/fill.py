@@ -21,6 +21,14 @@ def lama_available() -> bool:
     return LAMA_WEIGHT.is_file()
 
 
+def unload() -> bool:
+    """Drop LaMa from the card (it reloads from disk on the next fill). -> whether it was loaded."""
+    global _lama
+    with _lock:
+        held, _lama = _lama is not None, None
+    return held
+
+
 def _lama_raw(rgb: np.ndarray, hole: np.ndarray) -> np.ndarray:
     """rgb uint8 HxWx3, hole bool HxW -> inpainted uint8 (same size)."""
     global _lama
