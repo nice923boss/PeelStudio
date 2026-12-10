@@ -4,7 +4,9 @@
 
 ![一句話生成海報，再用真實字型改字](docs/images/hero_text_poster.jpg)
 
-**說明影片**：[YouTube（即將上線）](https://www.youtube.com/watch?v=PLACEHOLDER)
+**說明影片**（8 分 27 秒，老師篇、學員篇、Claude 篇）：[下載 MP4（189 MB）](https://github.com/nice923boss/PeelStudio/releases/download/v0.1.1/PeelStudio-guide-v0.1.1.mp4)
+
+[![說明影片封面：老師篇、學員篇、Claude 篇](docs/images/video_cover.jpg)](https://github.com/nice923boss/PeelStudio/releases/download/v0.1.1/PeelStudio-guide-v0.1.1.mp4)
 
 | 拆圖層 | 改字 |
 |---|---|
