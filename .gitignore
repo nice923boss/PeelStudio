@@ -1,0 +1,25 @@
+# local settings and secrets
+config.json
+classroom/
+公網網址.txt
+
+# runtime data
+projects/
+exports/
+student_gallery/
+fonts/
+fonts_cache.json
+models/
+*.log
+*.log.*
+
+# launcher copied from the local Python (made by relink_launcher.bat)
+pythonw_peelstudio.exe
+python3*.dll
+pyvenv.cfg
+
+# development only
+spikes/
+dev-log.md
+__pycache__/
+*.pyc

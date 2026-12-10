@@ -1,0 +1,16 @@
+# Python 3.12. Install torch first from https://pytorch.org (pick the CUDA build for your GPU).
+fastapi>=0.135
+uvicorn>=0.42
+pillow>=12.0
+numpy>=2.0
+scipy>=1.17
+opencv-python>=4.11
+segment-anything==1.0
+rembg>=2.0.85
+onnxruntime>=1.20
+pymatting>=1.1.15
+rapidocr>=3.8
+fonttools>=4.62
+qrcode>=8.0
+requests>=2.33
+websocket-client>=1.9

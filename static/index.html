@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PeelStudio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand">Peel<span>Studio</span></div>
+  <button id="btn-projects" title="專案清單">專案</button>
+  <span id="doc-name" title="點兩下改名"></span>
+  <span id="doc-size"></span>
+  <span class="sep"></span>
+  <button id="btn-open" title="開啟圖片：沒有專案時建立新專案，已有專案時加成新圖層">開啟圖片</button>
+  <button id="btn-undo" title="復原（Ctrl+Z）">復原</button>
+  <button id="btn-redo" title="重做（Ctrl+Y）">重做</button>
+  <button id="btn-export" title="匯出">匯出</button>
+  <span class="grow"></span>
+  <span id="lights"></span>
+  <span id="role-tools"></span>
+  <button id="btn-settings" hidden>設定</button>
+  <button id="btn-chat" class="accent" title="顯示或收起 AI 助理">AI 助理</button>
+  <input type="file" id="file-open" accept="image/png,image/jpeg,image/webp" hidden>
+</header>
+
+<main id="main">
+  <nav id="rail"></nav>
+  <aside id="panel"></aside>
+
+  <section id="stage-wrap">
+    <div id="stage">
+      <div id="world">
+        <div id="layers"></div>
+        <img id="preview" alt="" hidden>
+        <canvas id="sel-canvas"></canvas>
+        <svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+      <div id="frame" hidden>
+        <b class="hd nw" data-h="nw"></b><b class="hd ne" data-h="ne"></b>
+        <b class="hd sw" data-h="sw"></b><b class="hd se" data-h="se"></b>
+        <b class="hd rot" data-h="rot" title="旋轉（按住 Shift 以 15 度為單位）"></b>
+      </div>
+      <div id="jobcard" hidden>
+        <div class="spinner"></div>
+        <div class="jobtext"><strong id="job-label"></strong><span id="job-message"></span></div>
+        <div class="bar"><i id="job-bar"></i></div>
+        <button id="job-cancel">取消</button>
+      </div>
+    </div>
+    <div id="start" hidden></div>
+    <div id="zoombar">
+      <button id="zoom-out" title="縮小">−</button>
+      <span id="zoom-label">100%</span>
+      <button id="zoom-in" title="放大">＋</button>
+      <button id="zoom-fit" title="符合視窗">符合視窗</button>
+      <button id="zoom-100" title="實際大小">100%</button>
+    </div>
+  </section>
+
+  <aside id="right">
+    <div class="tabs" id="right-tabs">
+      <button data-tab="layers" class="on">圖層</button>
+      <button data-tab="props">屬性</button>
+      <button data-tab="history">歷史</button>
+    </div>
+    <div id="right-body"></div>
+  </aside>
+
+  <aside id="chat" hidden></aside>
+</main>
+
+<footer id="statusbar">
+  <span id="status-text">就緒</span>
+  <span class="grow"></span>
+  <span id="status-hint">滾輪縮放，按住空白鍵拖曳可平移畫面</span>
+  <span class="credit">製作者：黃政文</span>
+</footer>
+
+<dialog id="dlg"></dialog>
+<div id="toasts"></div>
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

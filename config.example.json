@@ -1,0 +1,12 @@
+{
+  "port": 7411,
+  "comfy_url": "http://127.0.0.1:8188",
+  "comfy_input_dir": "C:/ComfyUI/input",
+  "comfy_start_script": "",
+  "llm_base_url": "http://127.0.0.1:1234/v1",
+  "llm_api_key": "",
+  "llm_model": "",
+  "exports_dir": "",
+  "gallery_dir": "",
+  "tunnel": {}
+}
