@@ -152,10 +152,14 @@ class Peel:
         query = urllib.parse.urlencode({"name": name or path.stem})
         return self._request("POST", f"/api/projects/upload?{query}", path.read_bytes(), timeout=300)["project"]
 
-    def add_image(self, pid: str, path: str | Path, name: str | None = None) -> dict:
-        """A picture file becomes a new layer of the project -> {layer, message}."""
+    def add_image(self, pid: str, path: str | Path, name: str | None = None, x: float | None = None,
+                  y: float | None = None, w: float | None = None, h: float | None = None, trim: bool = False) -> dict:
+        """A picture file becomes a new layer of the project -> {layer (its id), note, message}.
+        x, y: top-left corner in canvas pixels (default: centred); w / h: size (give one to keep the proportions);
+        trim: cut the transparent margin first (a cut-out character), so x, y, w, h mean the visible part."""
         path = Path(path)
-        query = urllib.parse.urlencode({"name": name or path.stem})
+        place = {k: v for k, v in (("x", x), ("y", y), ("w", w), ("h", h)) if v is not None}
+        query = urllib.parse.urlencode({"name": name or path.stem, **place, **({"trim": "true"} if trim else {})})
         return self._request("POST", f"/api/p/{pid}/upload?{query}", path.read_bytes(), timeout=300)
 
     def project(self, pid: str) -> dict:

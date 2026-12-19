@@ -95,7 +95,7 @@ PeelStudio 是本機的圖片分層與編輯工具：介面跑在瀏覽器，後
 | `GET /api/p/{pid}` | 專案（2.1 節） |
 | `PUT /api/p/{pid}` | 本文 `{name}`，改名 |
 | `DELETE /api/p/{pid}` | 刪除專案（無法復原，先問使用者） |
-| `POST /api/p/{pid}/upload?name=` | 本文是圖片檔位元組，加成最上層的新圖層，回 `{layer, note, message}` |
+| `POST /api/p/{pid}/upload?name=&x=&y=&w=&h=&trim=` | 本文是圖片檔位元組，加成最上層的新圖層，回 `{layer, note, message}`（`layer` 是圖層代號）。`x`、`y`：左上角（畫布像素，不給則置中）；`w`、`h`：大小（只給一個則等比例）；`trim=true`：先裁掉透明邊 |
 | `GET /api/p/{pid}/render?long=&bg=&layer=&fmt=` | 目前畫面的圖片。`long` 長邊像素（0 = 原尺寸）；`bg` 為 `white`、`none`（透明）或 `#RRGGBB`；`layer` 只輸出該圖層；`fmt` 為 `png` 或 `jpg` |
 | `GET /api/p/{pid}/thumb` | 縮圖（JPEG） |
 | `GET /api/p/{pid}/asset/{aid}` | 單一圖層的原始 PNG |
@@ -144,7 +144,7 @@ Claude 看不到使用者的螢幕：每做完一步，用 `render` 存成檔案
 
 ## 6. 操作一覽
 
-共 31 個操作。「立即」約 1 秒內完成；「排隊」要等繪圖引擎或 LLM。`layer` 與 `target` 兩個參數在很多操作都有：
+共 32 個操作。「立即」約 1 秒內完成；「排隊」要等繪圖引擎或 LLM。`layer` 與 `target` 兩個參數在很多操作都有：
 
 - `layer`：要處理的圖層（代號、名稱或由上往下的序號）。不給時自動判斷。
 - `target`：用文字描述要處理的東西（例如「花瓶」），會先自動選取它；不給則使用目前的選取範圍。
@@ -157,7 +157,7 @@ Claude 看不到使用者的螢幕：每做完一步，用 `render` 存成檔案
 | 拆圖層 | `decompose` 拆成圖層、`extract` 選取範圍拆成圖層、`remove` 移除並補背景 |
 | 去背 | `cutout` 去背 |
 | 文字 | `text_detect` 偵測文字、`text_match` 比對字型、`text_replace` 改字、`text_convert` 轉成可編輯文字層、`translate` 翻譯文字、`text_style` 換字型／文字顏色、`text_add` 加文字、`text_update` 修改文字層屬性 |
-| 編輯 | `edit` 指令修改、`material` 換材質、`recolor` 指定色碼 |
+| 編輯 | `edit` 指令修改、`harmonize` 融入場景、`material` 換材質、`recolor` 指定色碼 |
 | 打光 | `relight` 重新打光、`relight_prepare` 分析深度 |
 | 畫質 | `upscale` 提升畫質 |
 | 圖層 | `layer` 圖層操作 |
@@ -338,6 +338,17 @@ Claude 看不到使用者的螢幕：每做完一步，用 `render` 存成檔案
 | 參數 | 型別 | 預設 | 說明 |
 |---|---|---|---|
 | `material` | str |  | 材質名稱，可自由填寫。例：木頭、大理石、玻璃、皮革、水泥、絨布 |
+#### `harmonize`：融入場景（排隊）
+
+把貼進來的圖層（角色、商品、物件）融入背景：光線方向、色調、畫風與輪廓跟著場景，並在地上補影子。形狀、姿勢、位置不變；結果放在最上層的新圖層，原圖層保留可隱藏或刪除。
+
+| 參數 | 型別 | 預設 | 說明 |
+|---|---|---|---|
+| `layer` | str |  | 要融入的圖層：代號、名稱，或由上往下數的序號（1 = 最上層）。不給則用最上層的圖片圖層 |
+| `shadow` | bool | `true` | 是否在地上補接觸影與投影 |
+| `note` | str |  | 補充指示（選填），例如「影子往左下」「保留橘色領巾的顏色」 |
+| `name` | str |  | 這個東西是什麼（選填，例如「黑貓」），不給則由 AI 看圖判斷 |
+
 | `layer` | str |  | 圖層：代號、名稱，或由上往下數的序號（1 = 最上層）。不給則自動判斷 |
 | `target` | str |  | 要處理的東西（文字描述，例如「花瓶」「the red car」）。有給就先自動選取它；不給則使用目前的選取範圍 |
 
@@ -564,7 +575,7 @@ peel = Peel()
 | 方法 | 對應 |
 |---|---|
 | `ping()`、`status(fresh)`、`ops()`、`meta()`、`start_comfy()` | 第 3 節 |
-| `projects()`、`create(name, width, height)`、`upload(path, name)`、`add_image(pid, path, name)`、`project(pid)`、`rename(pid, name)`、`delete_project(pid)`、`history(pid, cursor)` | 第 4 節 |
+| `projects()`、`create(name, width, height)`、`upload(path, name)`、`add_image(pid, path, name, x, y, w, h, trim)`、`project(pid)`、`rename(pid, name)`、`delete_project(pid)`、`history(pid, cursor)` | 第 4 節 |
 | `render(pid, out, long, bg, layer)`、`selection(pid, out)` | 存成檔案，回路徑 |
 | `run(pid, op, **參數)` | 5.1 節。送出後等到結束，回 `result`；失敗丟 `PeelError`。`wait=False` 只送出，回工作 |
 | `jobs()`、`job(jid)`、`wait(jid, timeout)`、`cancel(jid)` | 5.2 節 |

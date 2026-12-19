@@ -1,7 +1,7 @@
 ---
 name: peelstudio-image-edit
-description: "用 PeelStudio（本機圖片分層與編輯工具）的 API 處理圖片：拆成圖層、圈選或用文字描述選取、去背、移除物件並補背景、改圖片裡的字與翻譯、換字型與顏色、換材質、指定色碼、重新打光、提升畫質到 2K／4K／8K、文字生圖、白模轉寫實、角色或商品一致、漫畫、品牌套件、貼紙與實物模擬、匯出 PNG／PSD／SVG／MP4。觸發語：用 PeelStudio 修圖、幫我拆圖層、把這張圖的字改掉、圖片裡的字錯了幫我修、幫這張圖去背、把背景的某某移掉、翻譯這張海報、把這張圖放大到 4K、做成貼紙、用 PeelStudio 生一張圖。"
-version: 1.1.0
+description: "用 PeelStudio（本機圖片分層與編輯工具）的 API 處理圖片：拆成圖層、圈選或用文字描述選取、去背、移除物件並補背景、改圖片裡的字與翻譯、換字型與顏色、換材質、指定色碼、重新打光、提升畫質到 2K／4K／8K、文字生圖、白模轉寫實、角色或商品一致、漫畫、品牌套件、貼紙與實物模擬、匯出 PNG／PSD／SVG／MP4。把角色或物件放進另一張圖並融入場景。觸發語：用 PeelStudio 修圖、幫我拆圖層、把這張圖的字改掉、圖片裡的字錯了幫我修、幫這張圖去背、把背景的某某移掉、翻譯這張海報、把這張圖放大到 4K、做成貼紙、用 PeelStudio 生一張圖、把這個角色加到那張圖裡。"
+version: 1.2.0
 ---
 
 # PeelStudio 修圖（peelstudio-image-edit）
@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.join(PEEL, "tools"))
 from peel_client import Peel, PeelError
 
 peel = Peel()
-p = peel.upload(r"<圖片路徑>", "專案名稱")["project"]      # 或 peel.create("名稱", 1024, 1024)
+p = peel.upload(r"<圖片路徑>", "專案名稱")                 # 回傳專案本身；或 peel.create("名稱", 1024, 1024)
 pid = p["id"]
 
 def look(tag):                                            # 每一步之後呼叫，然後用 Read 工具讀這張圖
@@ -84,6 +84,8 @@ def look(tag):                                            # 每一步之後呼�
 | 一個品牌的整套素材（海報、封面、社群圖各一個專案） | `brand` | `name`、`brief`、`palette`、`font` |
 | 貼紙 | `sticker_make` → `sticker_mockup`、`sticker_export` | `border`、`surface`、`kind="png"｜"svg"｜"sheet"` |
 | 圖層顯示、順序、合併 | `layer` | `action`、`layer`、`value` |
+| 把另一張圖（角色、商品）放進畫面 | `peel.add_image(pid, 路徑, 名稱, x=, y=, w=, trim=True)` | `x`、`y` 左上角、`w` 或 `h` 給一個即等比例；`trim=True` 先裁掉透明邊。回傳的 `layer` 是圖層代號字串 |
+| 貼進來的圖像貼上去的（光色、畫風不合、沒影子） | `harmonize` | `layer`（不給用最上層圖片圖層）、`shadow`、`note`；結果在最上層新圖層，原圖層保留 |
 
 `target` 是「用文字描述要處理的東西」，會先自動選取它。要精確控制時先用 `select`：
 
@@ -93,6 +95,15 @@ peel.run(pid, "select", mode="box", box=[120, 80, 560, 700])
 peel.run(pid, "select", mode="click", points=[[340, 420, 1]])       # 座標是畫布像素
 peel.selection(pid, r"<工作資料夾>\mask.png")                        # 讀這張圖確認選對了（白 = 選取）
 ```
+
+### 2.1 把角色換姿勢後放進另一張圖
+
+例：「在左下角的人旁邊加一隻同樣跪拜的貓」。
+
+1. 角色圖開成專案，`consistent` 改姿勢（`new_project=False` 會放在最上層）。**視角要跟場景一致**：場景人物背對鏡頭時，提示詞寫明 rear view、facing away、face hidden，否則會生成正面。
+2. `cutout` 去背，`peel.render(cid, 檔名, bg="none", layer="1")` 存透明 PNG。
+3. 場景專案用 `add_image(..., x, y, w, trim=True)` 放到旁邊人物的位置，大小依透視（越近越大）、底部對齊旁邊人物著地的高度。
+4. `harmonize` 融入光色並補影子。讀圖確認後 `export`。
 
 ### 3. 執行並確認
 

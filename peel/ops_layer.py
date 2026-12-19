@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image
 
 from . import store, textops
+from .imgutil import bbox_of
 from .ops import OpError, P, _find_layer, _relayer, _replace, _scaled_text, _visible, op
 
 
@@ -137,17 +138,34 @@ def _redo(pid, p, progress):
     return {"message": f"已重做：{doc['history'][doc['cursor'] + 1]['label']}"}
 
 
-def add_image(pid: str, img: Image.Image, name: str = "圖片") -> dict:
-    """Bring a picture into the project: an empty canvas takes its size, otherwise it lands centred on top."""
+def add_image(pid: str, img: Image.Image, name: str = "圖片", x=None, y=None, w=None, h=None,
+              trim: bool = False) -> dict:
+    """Bring a picture into the project: an empty canvas takes its size, otherwise it lands on top, centred unless
+    (x, y) = its top-left corner is given. w / h set its size in canvas pixels (one of them keeps the proportions).
+    trim: cut the transparent margin first, so (x, y, w, h) mean the visible picture."""
     doc = store.load(pid)
     img = img.convert("RGBA")
+    if trim:
+        box = bbox_of(np.asarray(img)[..., 3].astype(np.float32) / 255.0, 0.03)
+        if box is not None:
+            img = img.crop(box)
     if not doc["layers"]:
         layer = store.make_layer(pid, img, name, crop=False)
         store.update(pid, f"加入圖片：{name[:12]}", lambda layers: [layer], width=img.width, height=img.height)
         return layer
-    k = min(1.0, doc["width"] / img.width, doc["height"] / img.height)
-    if k < 1:
-        img = img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.LANCZOS)
-    layer = store.make_layer(pid, img, name, x=(doc["width"] - img.width) // 2, y=(doc["height"] - img.height) // 2, crop=False)
+    if w or h:
+        w, h = float(w or 0), float(h or 0)
+        if w < 0 or h < 0 or (w == 0 and h == 0):
+            raise OpError("寬或高必須大於 0")
+        w = w or img.width * h / img.height
+        h = h or img.height * w / img.width
+        img = img.resize((max(1, round(w)), max(1, round(h))), Image.LANCZOS)
+    else:
+        k = min(1.0, doc["width"] / img.width, doc["height"] / img.height)
+        if k < 1:
+            img = img.resize((max(1, round(img.width * k)), max(1, round(img.height * k))), Image.LANCZOS)
+    left = round(float(x)) if x is not None else (doc["width"] - img.width) // 2
+    top = round(float(y)) if y is not None else (doc["height"] - img.height) // 2
+    layer = store.make_layer(pid, img, name, x=left, y=top, crop=False)
     store.update(pid, f"加入圖片：{name[:12]}", lambda layers: layers + [layer])
     return layer

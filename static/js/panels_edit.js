@@ -165,7 +165,7 @@ register('去背', {
 
 /* ---------- 編輯 ---------- */
 
-const ed = { target: '', prompt: '', protect: '', whole: false, material: '', hex: '#2F6F62', recolor: null };
+const ed = { target: '', prompt: '', protect: '', whole: false, material: '', hex: '#2F6F62', recolor: null, shadow: true, note: '' };
 
 const PROTECT = [['', '自動：選取範圍加上跟著變的部分（變大的物件、影子、反光）'], ['mask', '只改選取範圍內（新東西比較大時邊緣會被切掉）'], ['none', '整張採用 AI 的結果']];
 const IDEAS = ['改成黃昏的光線', '加上一隻橘貓', '把背景換成海邊', '改成下雪的冬天', '變成水彩畫風格'];
@@ -184,6 +184,14 @@ function applyMaterial() {
 async function applyColor(hex) {
   const r = await runOp('recolor', { hex, ...aim(ed.target) }, { quiet: true });
   if (!r) return;
+function applyHarmonize() {
+  const layers = state.doc.layers.filter((l) => l.visible && l.kind !== 'text');
+  if (layers.length < 2) { toast('先加入要融入的圖片（至少兩個圖層）', 'warn'); return; }
+  const cur = activeLayer();
+  const layer = cur && cur.id !== state.doc.layers[0].id && cur.kind !== 'text' ? cur.id : undefined;
+  runOp('harmonize', { layer, shadow: ed.shadow, note: ed.note.trim() || undefined });
+}
+
   ed.recolor = r;
   toast(r.message, 'ok');
   rerender();
@@ -218,6 +226,18 @@ register('編輯', {
         opButton('換材質', applyMaterial),
         hint('形狀與位置不變，反光與影子會跟著更新。')),
       group('指定色碼',
+      group('融入場景',
+        hint('貼進來的角色或物件像「貼上去的」時使用：光線、色調、畫風跟著背景，地上補影子，形狀與位置不變。'),
+        live('active doc', () => {
+          const cur = activeLayer();
+          const ok = cur && state.doc.layers.length > 1 && cur.id !== state.doc.layers[0].id && cur.kind !== 'text';
+          return hint(ok ? `對象：目前圖層「${cur.name}」` : '對象：最上層的圖片圖層（可先在圖層面板點選要融入的圖層）');
+        }),
+        check('在地上補影子', ed.shadow, (v) => { ed.shadow = v; }),
+        textInput(ed, 'note', '補充指示（選填），例如：影子往左下'),
+        h('div', { style: { height: '8px' } }),
+        opButton('融入場景', applyHarmonize),
+        hint('需要繪圖引擎，約 1 分鐘。結果放在最上層的新圖層，原圖層保留。')),
         picker,
         h('div', { style: { height: '8px' } }),
         opButton('套用色碼', () => applyColor(picker.value)),

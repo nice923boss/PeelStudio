@@ -46,6 +46,69 @@ def _edit(pid, p, progress):
     return {"changed": round(share, 4), "message": f"已修改，畫面有 {_pct(share)} 的範圍改變，其餘保持不變"}
 
 
+def _top_image(doc: dict) -> dict | None:
+    """The topmost visible picture layer that is not the bottom one: what was most likely just pasted in."""
+    vis = [l for l in _visible(doc) if l["kind"] != "text"]
+    return vis[-1] if len(vis) > 1 else None
+
+
+def harmonize_prompt(name: str, shadow: bool, note: str = "") -> str:
+    cast = ("Add a natural contact shadow and cast shadow on the ground under and behind it, with the same direction, "
+            "length and softness as the shadows of the other figures and objects in the scene. ") if shadow else ""
+    return (f"{_the(name).capitalize()} was pasted into this picture and does not fit yet. Blend it into the scene: "
+            "match the scene's lighting direction, colour temperature, colour grading, contrast and ambient tint, "
+            "and redraw its shading and outlines in the same drawing or photographic style as its surroundings. "
+            "Tint it with the same ambient light colour as the other figures around it, so it no longer keeps its "
+            "original neutral or warm tones, while its inner details, outlines and shading stay clearly readable. "
+            "Keep its exact silhouette, pose, size, position and details. "
+            f"{cast}{note.strip() + ' ' if note.strip() else ''}Do not change anything else in the picture.")
+
+
+@op("harmonize", "融入場景", "把貼進來的圖層（角色、商品、物件）融入背景：光線方向、色調、畫風與輪廓跟著場景，並在地上補影子。"
+    "形狀、姿勢、位置不變；結果放在最上層的新圖層，原圖層保留可隱藏或刪除。", group="編輯", params=[
+    P("layer", "str", "要融入的圖層：代號、名稱，或由上往下數的序號（1 = 最上層）。不給則用最上層的圖片圖層"),
+    P("shadow", "bool", "是否在地上補接觸影與投影", True),
+    P("note", "str", "補充指示（選填），例如「影子往左下」「保留橘色領巾的顏色」"),
+    P("name", "str", "這個東西是什麼（選填，例如「黑貓」），不給則由 AI 看圖判斷", chat=False)])
+def _harmonize(pid, p, progress):
+    doc = store.load(pid)
+    layer = _find_layer(doc, p["layer"]) if p.get("layer") else _top_image(doc)
+    if layer is None:
+        raise OpError("需要兩個以上的圖層：先加入要融入的圖片，再用這個操作")
+    if not layer.get("visible", True):
+        raise OpError(f"圖層「{layer['name']}」目前隱藏，先顯示它再融入")
+    if layer["id"] == doc["layers"][0]["id"]:
+        raise OpError("最底層是背景，請指定貼上去的那個圖層")
+    rgb_l, alpha = _pixels(doc, layer)
+    box = imgutil.bbox_of(alpha, 0.1)
+    if box is None:
+        raise OpError(f"圖層「{layer['name']}」是空的")
+    h, w = alpha.shape
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    shadow = p.get("shadow", True) is not False
+    # the thing itself plus room around it for the light spill and, below it, the cast shadow
+    mask = imgutil.dilate((alpha > 0.1).astype(np.float32), max(4, int(0.06 * max(bw, bh))))
+    if shadow:
+        x0, y0 = max(0, box[0] - int(0.35 * bw)), max(0, box[1] + int(0.5 * bh))
+        x1, y1 = min(w, box[2] + int(0.35 * bw)), min(h, box[3] + int(0.45 * bh))
+        mask[y0:y1, x0:x1] = 1.0
+    progress(0.05, "辨識物件")
+    said = str(p.get("name") or "").strip()
+    name = layer.get("name_en") or _obj_name(rgb_l, alpha, said or layer["name"])
+    prompt = harmonize_prompt(name, shadow, _english(p["note"]) if str(p.get("note") or "").strip() else "")
+    rgb = np.array(view(doc)[0])
+    res = edit.klein_instruct(_comfy(), rgb, prompt, mask=mask, protect="auto", progress=progress,
+                              reach=int(0.25 * max(bw, bh)) + 8)
+    m = res["mask"]
+    if (m > 0.05).sum() < 16:
+        raise OpError("AI 沒有做出任何改動，換個說法（補充指示）再試一次")
+    new = store.make_layer(pid, imgutil.rgba(res["rgb"], m), f"融入：{layer['name'][:12]}", "image")
+    store.update(pid, f"融入場景：{layer['name'][:12]}", lambda layers: layers + [new])
+    share = float((m > 0.05).mean())
+    return {"changed": round(share, 4), "layer": new["id"],
+            "message": f"已把「{layer['name']}」融入場景（改動範圍 {_pct(share)}），結果在最上層「{new['name']}」，原圖層保留"}
+
+
 @op("material", "換材質", "把選取的物件換成另一種材質，形狀與位置不變，反光與影子跟著更新。", group="編輯", target=True, params=[
     P("material", "str", "材質名稱，可自由填寫", examples=list(edit.MATERIALS)), LAYER])
 def _material(pid, p, progress):

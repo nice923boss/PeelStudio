@@ -344,13 +344,14 @@ def project_thumb(pid: str):
 
 
 @app.post("/api/p/{pid}/upload")
-async def project_add_image(pid: str, request: Request, name: str = "圖片"):
+async def project_add_image(pid: str, request: Request, name: str = "圖片", x: float | None = None,
+                            y: float | None = None, w: float | None = None, h: float | None = None, trim: bool = False):
     _pid(pid)
     data = await request.body()
 
     def work():
         img, note = _picture(data)
-        layer = _do("upload", "加入圖片", lambda: add_image(pid, img, name.strip()[:60] or "圖片"), pid)
+        layer = _do("upload", "加入圖片", lambda: add_image(pid, img, name.strip()[:60] or "圖片", x, y, w, h, trim), pid)
         return {"layer": layer["id"], "note": note, "message": f"已加入圖片「{layer['name']}」"}
     return await run_in_threadpool(work)
 
